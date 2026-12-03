@@ -31,6 +31,19 @@ spec:
       description: Pytest flags to use with Make (flags="${pytest-flags}" make kuadrant)
       name: pytest-flags
       type: string
+    - default: []
+      description: >-
+        Test suites to skip. >>> ADD ONE KEY PER FIELD <<< - click "Add skip-targets" for every key.
+        A comma-separated list pasted into a single field is treated as one value and skips NOTHING
+        (the comma form works only on the tkn command line: --param skip-targets=ui,disruptive).
+        Per-task keys: smoke-1, smoke-2, kuadrant, authorino-standalone,
+        multicluster-base (the plain multicluster run only, without the GCP/Azure DNS variants),
+        dnstls-gcp, dnstls-azure, multicluster-gcp, multicluster-azure, disruptive, ui.
+        Group keys skipping several tasks at once: smoke (smoke-1 + smoke-2),
+        dnstls (dnstls-gcp + dnstls-azure),
+        multicluster (multicluster-base + multicluster-gcp + multicluster-azure).
+      name: skip-targets
+      type: array
     - default: pipeline-settings
       description: Config Map with settings for the testsuite
       name: settings-cm
@@ -97,6 +110,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-smoke-1
+      when:
+        - input: "smoke-1"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "smoke"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -123,6 +143,10 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-kuadrant
+      when:
+        - input: "kuadrant"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -163,6 +187,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-smoke-2
+      when:
+        - input: "smoke-2"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "smoke"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -189,6 +220,10 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-authorino-standalone
+      when:
+        - input: "authorino-standalone"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -215,6 +250,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-multicluster
+      when:
+        - input: "multicluster-base"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "multicluster"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -242,6 +284,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-dnstls-gcp
+      when:
+        - input: "dnstls-gcp"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "dnstls"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -268,6 +317,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-dnstls-azure
+      when:
+        - input: "dnstls-azure"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "dnstls"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -294,6 +350,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-multicluster-gcp
+      when:
+        - input: "multicluster-gcp"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "multicluster"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -321,6 +384,13 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-multicluster-azure
+      when:
+        - input: "multicluster-azure"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
+        - input: "multicluster"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -347,6 +417,10 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-disruptive
+      when:
+        - input: "disruptive"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-image)
@@ -373,6 +447,10 @@ spec:
         - name: shared-workspace
 
     - name: run-tests-ui
+      when:
+        - input: "ui"
+          operator: notin
+          values: ["$(params.skip-targets[*])"]
       params:
         - name: testsuite-image
           value: $(params.testsuite-ui-image)

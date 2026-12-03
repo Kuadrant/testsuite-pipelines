@@ -156,6 +156,7 @@ Manual builds should only be performed in emergencies. See README.md for manual 
 - `launch-description` - Optional ReportPortal launch description
 - `rp-project` - ReportPortal project name (default: `testsuite`, use `nightly-testsuite` for nightlies, `releases` for release candidates)
 - `upload-results` - Upload to ReportPortal (default: `true`)
+- `skip-targets` - **release pipeline only**; array of test suites to skip (default: empty). Per-task keys: `smoke-1`, `smoke-2`, `kuadrant`, `authorino-standalone`, `multicluster-base` (the plain multicluster run only, without the GCP/Azure DNS variants), `dnstls-gcp`, `dnstls-azure`, `multicluster-gcp`, `multicluster-azure`, `disruptive`, `ui`. Group keys: `smoke`, `dnstls`, `multicluster` (`multicluster-base` + `multicluster-gcp` + `multicluster-azure`). Skipped tasks are guarded with `when` expressions; `runAfter` is ordering-only, so the rest of the chain still runs
 
 ### Common Deploy Pipeline Parameters
 
