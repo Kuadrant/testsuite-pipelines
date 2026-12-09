@@ -481,6 +481,50 @@ spec:
         ]'
         kubectl wait --for=condition=available --timeout=120s deployment/mcp-tls-server -n mcp-test
 
+        # The protocol status test expects the controller to collect usage every 5 seconds.
+        controller=deployment/mcp-gateway-controller
+        controller_env='{.spec.template.spec.containers[?(@.name=="mcp-controller")].env[?(@.name=="PROTOCOL_USAGE_INTERVAL")].value}'
+        controller_spec=$(oc get "$controller" -n "$MCP_GATEWAY_NAMESPACE" -o json)
+        interval=$(jq -r '.spec.template.spec.containers[] | select(.name == "mcp-controller") |
+            .env[]? | select(.name == "PROTOCOL_USAGE_INTERVAL") | .value' <<< "$controller_spec")
+        if [[ "$interval" != 5s ]]; then
+          if [[ -n "$interval" ]] && jq -e '.metadata.ownerReferences[]? | select(.kind == "KuadrantControlPlane")' <<< "$controller_spec" >/dev/null; then
+            # The operator reapplies its chart. Mount the test values in the operator.
+            subscription=$(oc get subscriptions.operators.coreos.com -A -o json | jq -er '
+              [.items[] | select(.spec.name == "kuadrant-operator" or .spec.name == "rhcl-operator")] |
+              select(length == 1) | .[0] | [.metadata.namespace, .metadata.name, .status.installedCSV] | @tsv')
+            read -r operator_ns sub_name csv_name <<< "$subscription"
+            operator_image=$(oc get csv "$csv_name" -n "$operator_ns" -o json | jq -er '
+              .spec.install.spec.deployments[].spec.template.spec.containers[] | select(.name == "manager") | .image')
+            chart_dir=/charts/mcp-gateway
+            values_dir=$(mktemp -d)
+            (
+              umask 077
+              auth_file=$(mktemp)
+              trap 'rm -f "$auth_file"' EXIT
+              oc get secret pull-secret -n openshift-config -o json | jq -er '.data[".dockerconfigjson"]' | base64 -d > "$auth_file"
+              oc image extract "$operator_image" --registry-config="$auth_file" --path="$chart_dir/values.yaml:$values_dir"
+            )
+            sed -Ei '/^protocolUsage:$/,/^[^[:space:]#]/{s/^  interval:.*/  interval: 5s/;}' "$values_dir/values.yaml"
+            grep -A1 '^protocolUsage:$' "$values_dir/values.yaml" | grep -qx '  interval: 5s'
+
+            volume=e2e-mcp-protocol-usage
+            oc create configmap "$volume" -n "$operator_ns" --from-file="$values_dir/values.yaml" --dry-run=client -o yaml | oc apply -f -
+            patch=$(oc get subscriptions.operators.coreos.com "$sub_name" -n "$operator_ns" -o json | jq -c \
+              --arg name "$volume" --arg path "$chart_dir/values.yaml" '
+              def upsert($entry): map(select(.name != $name)) + [$entry];
+              {metadata: {resourceVersion: .metadata.resourceVersion}, spec: {config: {
+                volumes: ((.spec.config.volumes // []) | upsert({name: $name, configMap: {name: $name}})),
+                volumeMounts: ((.spec.config.volumeMounts // []) | upsert({name: $name, mountPath: $path, subPath: "values.yaml", readOnly: true}))
+              }}}')
+            oc patch subscriptions.operators.coreos.com "$sub_name" -n "$operator_ns" --type=merge -p "$patch"
+          else
+            oc set env "$controller" -n "$MCP_GATEWAY_NAMESPACE" -c mcp-controller PROTOCOL_USAGE_INTERVAL=5s
+          fi
+        fi
+        oc wait "$controller" -n "$MCP_GATEWAY_NAMESPACE" --for="jsonpath=$controller_env=5s" --timeout=5m
+        oc rollout status "$controller" -n "$MCP_GATEWAY_NAMESPACE" --timeout=5m
+
         if [ "$(params.run-tests)" = "true" ]; then
           # based on https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app#example-using-bash-to-generate-a-jwt
           generate_github_token() (
