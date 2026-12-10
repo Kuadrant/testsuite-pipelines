@@ -20,7 +20,8 @@ spec:
         export DOMAIN="https://mcp.apps.$(oc get dns cluster -o jsonpath='{.spec.baseDomain}')"
 
         # This needs to match to what is defined in https://github.com/Kuadrant/mcp-gateway/blob/main/config/keycloak/realm-import.yaml
-        kubectl apply -n tools -f - <<EOF
+        # Convert the manifest to JSON so both providers can use the same realm.
+        realm_import=$(kubectl patch --local -f - --type=merge -p '{}' -o json <<EOF
             apiVersion: k8s.keycloak.org/v2alpha1
             kind: KeycloakRealmImport
             metadata:
@@ -531,5 +532,26 @@ spec:
                           - saml-role-list-mapper
                           - oidc-usermodel-attribute-mapper
         EOF
+        )
+
+        keycloak_owner=$(kubectl get statefulset/keycloak -n tools \
+          -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Keycloak")].name}')
+        if [[ "$keycloak_owner" == "keycloak" ]]; then
+          kubectl apply -n tools -f - <<< "$realm_import"
+        else
+          kcadm() {
+            kubectl exec -i -n tools keycloak-0 -c keycloak -- bash -c '
+              /opt/keycloak/bin/kcadm.sh "$@" --no-config --server http://localhost:8080 \
+                --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+            ' -- "$@"
+          }
+
+          existing_realm=$(kcadm get realms --fields realm | jq -r '.[] | select(.realm == "mcp") | .realm')
+          if [[ "$existing_realm" == "mcp" ]]; then
+            echo "The mcp realm already exists."
+          else
+            jq '.spec.realm' <<< "$realm_import" | kcadm create realms -f -
+          fi
+        fi
   workspaces:
     - name: shared-workspace

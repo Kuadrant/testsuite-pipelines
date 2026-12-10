@@ -36,6 +36,9 @@ spec:
 
         # Wait for InstallPlan to complete
         kubectl wait installplan $installPlan -n $namespace --timeout=300s --for=condition=installed=true
+
+        # Give the upgraded Operator time to reconcile its resources
+        sleep 60
   workspaces:
     - name: shared-workspace
 
