@@ -265,6 +265,8 @@ spec:
         else
           VERSION_IMAGE_FLAGS="--version=0.0.0 --set=kuadrant.indexImage=$(params.index-image)"
         fi
+        # Give the cert-manager webhook time to become ready.
+        sleep 20
         helm install -n=default \
           --repo https://kuadrant.io/helm-charts-olm \
           --values=/mount/values-additional-manifests/additionalManifests.yaml \

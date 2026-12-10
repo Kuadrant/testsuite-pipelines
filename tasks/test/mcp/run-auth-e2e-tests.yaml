@@ -139,13 +139,20 @@ spec:
 
         oc apply -f config/mcp-gateway/overlays/mcp-system/trusted-header-public-key.yaml -n $MCP_GATEWAY_NAMESPACE
 
-        # Update Keycloak configuration, set HOSTNAME and PROXY_HEADERS env vars
-        additional_options=$(kubectl get keycloak keycloak -n tools -o json | jq --arg hostname "$KEYCLOAK_URL" '
-            (.spec.additionalOptions // []) | map(select(.name != "HOSTNAME" and .name != "PROXY_HEADERS")) +
-            [{"name": "HOSTNAME", "value": $hostname}, {"name": "PROXY_HEADERS", "value": "xforwarded"}]
-        ')
-        kubectl patch keycloak keycloak -n tools --type=merge \
-          -p "$(jq -n --argjson options "$additional_options" '{spec:{additionalOptions:$options}}')"
+        keycloak_owner=$(kubectl get statefulset/keycloak -n tools \
+          -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Keycloak")].name}')
+        if [[ "$keycloak_owner" == "keycloak" ]]; then
+          additional_options=$(kubectl get keycloak keycloak -n tools -o json | jq --arg hostname "$KEYCLOAK_URL" '
+              (.spec.additionalOptions // []) | map(select(.name != "HOSTNAME" and .name != "PROXY_HEADERS")) +
+              [{"name": "HOSTNAME", "value": $hostname}, {"name": "PROXY_HEADERS", "value": "xforwarded"}]
+          ')
+          kubectl patch keycloak keycloak -n tools --type=merge \
+            -p "$(jq -n --argjson options "$additional_options" '{spec:{additionalOptions:$options}}')"
+        else
+          kubectl set env statefulset/keycloak -n tools --containers=keycloak \
+            KC_HOSTNAME="$KEYCLOAK_URL" KC_PROXY_HEADERS=xforwarded
+          kubectl rollout status statefulset/keycloak -n tools --timeout=5m
+        fi
 
         # Add keycloak listener to mcp-gateway if it doesn't exist
         if ! kubectl get gateway mcp-gateway -n gateway-system -o json | jq -e '.spec.listeners[] | select(.name == "keycloak")' > /dev/null 2>&1; then
