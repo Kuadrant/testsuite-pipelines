@@ -5,6 +5,10 @@ metadata:
 spec:
   params:
     # Cluster related parameters
+    - name: setup-steps
+      type: string
+      description: Space-separated function names for setup-cluster.sh. Leave empty to run the full setup.
+      default: ""
     - name: cluster-name
       description: Name of the cluster to provision
       type: string
@@ -155,6 +159,8 @@ spec:
         name: provision-ocp-aws
     - name: setup-cluster
       params:
+        - name: setup-steps
+          value: $(params.setup-steps)
         - name: kubeconfig-path
           value: $(tasks.provision-ocp-aws.results.kubeconfig-path)
       runAfter:

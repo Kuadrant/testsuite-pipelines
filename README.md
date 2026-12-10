@@ -48,6 +48,12 @@ Required secrets and configmaps
 Prior to the running of the pipeline, the following resources must be created in the pipeline namespace:
 
 #### Resources required to run test/ pipelines
+
+The `setup-cluster` task needs a `gitolite-ssh` Secret in the pipeline namespace.
+Set its `tekton.dev/git-0` annotation to the Gitolite host name. Link the SSH
+Secret to the PipelineRun service account. Give that account permission to get
+the Secret and give the SSH key read access to the `cluster-setup-tools` repository.
+
 - Opaque Secret (pipelines expect `openshift-pipelines-credentials` name by default but custom name can be specified via `cluster-credentials` input parameter) containing `KUBE_PASSWORD` and `KUBE_USER` keys 
 with the credentials to access the testing cluster. E.g.
 ```shell
