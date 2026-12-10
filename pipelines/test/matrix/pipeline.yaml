@@ -1,0 +1,135 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: test-matrix
+spec:
+  description: >-
+    Generates the testing matrix with the pairwise tool and runs every configuration in a separate
+    test-osd, test-aro or test-ocp-aws PipelineRun, each on a newly provisioned cluster.
+    The PipelineRun of this pipeline needs a timeout of at least ceil(configurations / concurrency) * pipeline-timeout, or "0".
+  params:
+# Matrix related parameters
+    - description: ConfigMap with the pairwise parameters file under the 'parameters.yaml' key
+      name: pairwise-cm
+      type: string
+    - default: 'quay.io/rhn_support_azgabur/pairwise:latest'
+      description: Image of the pairwise tool
+      name: pairwise-image
+      type: string
+    - default: "4"
+      description: Maximum number of configurations (clusters) tested at the same time
+      name: concurrency
+      type: string
+    - default: 3h
+      description: Timeout of every PipelineRun testing a single configuration
+      name: pipeline-timeout
+      type: string
+# Kuadrant/RHCL installation related parameters
+    - default: quay.io/kuadrant/kuadrant-operator-catalog:v1.3.1
+      description: Kuadrant/RHCL index image, leave empty to install current RHCL GA
+      name: index-image
+      type: string
+    - description: Helm chart version to install. If set, INDEX-IMAGE IS IGNORED.
+      name: chart-version
+      type: string
+      default: ""
+    - default: stable
+      description: Kuadrant channel (stable, preview)
+      name: channel
+      type: string
+    - default: kuadrant-operator
+      description: Operator name (kuadrant-operator, rhcl-operator)
+      name: operator-name
+      type: string
+    - default: "quay.io/kuadrant/internal-extensions:latest"
+      description: Image for the standalone Kuadrant extension (e.g. quay.io/kuadrant/internal-extensions:latest). Extensions are only supported on Kuadrant v1.6+ / RHCL v1.5+ (leave empty to skip deploying extensions)
+      name: extensions-image
+      type: string
+# Testsuite related parameters
+    - default: 'quay.io/kuadrant/testsuite:unstable'
+      description: Testsuite image
+      name: testsuite-image
+      type: string
+    - default: test
+      description: Makefile target for tests, used for every configuration
+      name: make-target
+      type: string
+    - default: ""
+      description: Additional env for testsuite container separated with spaces. The DNS provider secret of the configuration is appended to it
+      name: additional-env
+      type: string
+# Report Portal related parameters
+    - default: pairwise-matrix
+      description: Prefix of the launch names saved in report portal, the values of the configuration are appended to it separated by '-' (e.g. kuadrant-v1.6.1-rc4-4.20-arm64-ossm3-dns-gcp)
+      name: launch-name
+      type: string
+    - default: testsuite
+      description: Report Portal Project to store test results (e.g. testsuite, nightly-testsuite, releases)
+      name: rp-project
+      type: string
+    - default: true
+      description: If set to 'true' upload test results to Report Portal
+      name: upload-results
+      type: string
+# Cleanup
+    - default: true
+      description: If set to 'true' the clusters are deleted after the tests
+      name: cleanup
+      type: string
+  workspaces:
+    - name: shared-workspace
+  tasks:
+    - name: pairwise-generate
+      params:
+        - name: pairwise-cm
+          value: $(params.pairwise-cm)
+        - name: pairwise-image
+          value: $(params.pairwise-image)
+      taskRef:
+        kind: Task
+        name: pairwise-generate
+      workspaces:
+        - name: shared-workspace
+    - name: run-matrix-configurations
+      # Bounded only by the timeout of the PipelineRun
+      timeout: "0"
+      params:
+        - name: matrix-run-name
+          value: $(context.pipelineRun.name)
+        - name: matrix-run-uid
+          value: $(context.pipelineRun.uid)
+        - name: concurrency
+          value: $(params.concurrency)
+        - name: pipeline-timeout
+          value: $(params.pipeline-timeout)
+        - name: make-target
+          value: $(params.make-target)
+        - name: launch-name
+          value: $(params.launch-name)
+        - name: rp-project
+          value: $(params.rp-project)
+        - name: upload-results
+          value: $(params.upload-results)
+        - name: cleanup
+          value: $(params.cleanup)
+        - name: index-image
+          value: $(params.index-image)
+        - name: chart-version
+          value: $(params.chart-version)
+        - name: channel
+          value: $(params.channel)
+        - name: operator-name
+          value: $(params.operator-name)
+        - name: extensions-image
+          value: $(params.extensions-image)
+        - name: testsuite-image
+          value: $(params.testsuite-image)
+        - name: additional-env
+          value: $(params.additional-env)
+      runAfter:
+        - pairwise-generate
+      taskRef:
+        kind: Task
+        name: run-matrix-configurations
+      workspaces:
+        - name: shared-workspace
