@@ -141,6 +141,66 @@ No specific permissions are required to be configured for the App, the test that
 
 - The MCP Gateway pipeline also provisions OSD clusters and optionally deploys Kuadrant, so it may require resources from the **infra/** and **deploy/** sections above depending on configuration.
 
+#### Resources required for the matrix pipeline
+The `test-matrix` pipeline generates the testing matrix with the [pairwise](https://github.com/azgabur/Pairwise) tool
+and starts a `test-osd`, `test-aro` or `test-ocp-aws` PipelineRun for every configuration, each on a newly provisioned cluster.
+- The `test-osd`, `test-aro` and `test-ocp-aws` pipelines must be deployed in the same namespace, together with all resources they require.
+- ConfigMap with the pairwise parameters file under the `parameters.yaml` key. Its name is given by the `pairwise-cm` parameter. E.g.
+```shell
+kubectl create cm pairwise-kuadrant --from-file=parameters.yaml=./kuadrant.yaml -n ${PIPELINE_NAMESPACE}
+```
+Supported kinds and values of the parameters file:
+
+| Kind            | Values                                           | Realisation                                                                                  |
+|-----------------|--------------------------------------------------|----------------------------------------------------------------------------------------------|
+| `OCP`           | `rosa`, `osd-aws`, `osd-gcp`                     | `test-osd` pipeline with the `cluster-type` parameter                                        |
+|                 | `aro`                                            | `test-aro` pipeline                                                                          |
+|                 | OCP version, e.g. `4.20`                         | `test-ocp-aws` pipeline with `installer-version: stable-<version>`                           |
+| `arch`          | `amd64`, `arm64`                                 | `installer-arch` and instance sizes of `test-ocp-aws`, managed clusters are `amd64` only     |
+| `istioProvider` | `ossm3`, `built-in`                              | `istio-provider` parameter (`ossm3`, `ocp`)                                                  |
+| `dnsProvider`   | `dns-aws`, `dns-gcp`, `dns-azure`, `dns-coredns` | `KUADRANT_CONTROL_PLANE__provider_secret` in `additional-env`; `dns-coredns` configurations are skipped (not supported yet) |
+
+- The ServiceAccount running the pipeline (`pipeline` by default) must be able to `create`, `get` and `list` PipelineRuns in the namespace.
+  The started PipelineRuns run under the same ServiceAccount. The permissions can be verified with:
+```shell
+for verb in create get list; do
+  kubectl auth can-i "${verb}" pipelineruns.tekton.dev --as="system:serviceaccount:${PIPELINE_NAMESPACE}:pipeline" -n "${PIPELINE_NAMESPACE}"
+done
+```
+
+The `test-matrix` PipelineRun runs until all configurations finish, so its timeout must be at least
+`ceil(configurations / concurrency) * pipeline-timeout` (`3h` per configuration by default), or `"0"` to disable it. E.g.
+```yaml
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: test-matrix-
+spec:
+  pipelineRef:
+    name: test-matrix
+  timeouts:
+    pipeline: "0"
+  params:
+    - name: pairwise-cm
+      value: pairwise-kuadrant
+    - name: launch-name
+      value: kuadrant-v1.6.1-rc4
+    - name: rp-project
+      value: releases
+  workspaces:
+    - name: shared-workspace
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 100Mi
+```
+The launch name of every configuration is the `launch-name` parameter followed by the values of the configuration separated by `-`,
+e.g. `kuadrant-v1.6.1-rc4-4.20-arm64-ossm3-dns-gcp`. The started PipelineRuns are labeled with `qe.kuadrant.io/matrix-run=<name of the test-matrix PipelineRun>`.
+Cancelling the `test-matrix` PipelineRun does not cancel the already started PipelineRuns, they finish and clean up their clusters on their own.
+
 #### Resources required for rapiDAST pipeline
 - Opaque secret containing credentials for Google Cloud storage where rapiDAST scan results will be stored. E.g.
 ```shell
