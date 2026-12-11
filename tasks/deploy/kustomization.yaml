@@ -6,5 +6,6 @@ resources:
   - nightly-image-date.yaml
   - helm-deploy.yaml
   - setup-downtime-measurement.yaml
+  - setup-mcp-gateway-resources.yaml
   - import-keycloak-realm.yaml
   - install-mcp-gateway.yaml

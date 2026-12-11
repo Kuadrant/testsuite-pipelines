@@ -1,0 +1,217 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: setup-mcp-gateway-resources
+spec:
+  description: If the cluster serves mcp.kuadrant.io/v1, create an MCP Gateway and print curl commands to measure downtime during an upgrade.
+  params:
+    - name: kubeconfig-path
+      description: Path to workspace kubeconfig
+      type: string
+    - name: istio-provider
+      description: Istio provider (ossm3 or ocp)
+      type: string
+  workspaces:
+    - name: shared-workspace
+  steps:
+    - name: setup-mcp-gateway-resources
+      image: quay.io/kuadrant/testsuite-pipelines-tools:latest
+      imagePullPolicy: Always
+      computeResources:
+        limits:
+          cpu: '100m'
+          memory: 128Mi
+      env:
+        - name: KUBECONFIG
+          value: $(params.kubeconfig-path)
+        - name: ISTIO_PROVIDER
+          value: $(params.istio-provider)
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+
+        api_versions=$(kubectl api-versions)
+        if ! grep -Fxq 'mcp.kuadrant.io/v1' <<< "$api_versions"; then
+          echo "Skipping MCP downtime measurement. The cluster does not serve mcp.kuadrant.io/v1."
+          exit 0
+        fi
+
+        case "$ISTIO_PROVIDER" in
+          ossm3) gateway_class=istio ;;
+          ocp) gateway_class=openshift-default ;;
+          *) echo "Unsupported Istio provider: $ISTIO_PROVIDER" >&2; exit 1 ;;
+        esac
+
+        namespace=mcp-gateway-test
+        ingress_domain=$(kubectl get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')
+        public_host="${namespace}.${ingress_domain}"
+        kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
+
+        kubectl apply -n "$namespace" -f - <<EOF
+        apiVersion: gateway.networking.k8s.io/v1
+        kind: Gateway
+        metadata:
+          name: mcp-gateway
+          annotations:
+            networking.istio.io/service-type: ClusterIP
+          labels:
+            kuadrant.io/gateway: "true"
+        spec:
+          gatewayClassName: ${gateway_class}
+          listeners:
+            - name: mcp
+              hostname: ${public_host}
+              port: 8080
+              protocol: HTTP
+            - name: mcps
+              hostname: server1.mcp.local
+              port: 8080
+              protocol: HTTP
+        ---
+        apiVersion: kuadrant.io/v1
+        kind: RateLimitPolicy
+        metadata:
+          name: mcp-gateway
+        spec:
+          targetRef:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: mcp-gateway
+            sectionName: mcp
+          limits:
+            mcp-requests:
+              rates:
+                - limit: 1000
+                  window: 1s
+        ---
+        apiVersion: route.openshift.io/v1
+        kind: Route
+        metadata:
+          name: mcp-gateway
+        spec:
+          host: ${public_host}
+          tls:
+            termination: edge
+          port:
+            targetPort: 8080
+          to:
+            kind: Service
+            name: mcp-gateway-${gateway_class}
+        ---
+        apiVersion: mcp.kuadrant.io/v1
+        kind: MCPGatewayExtension
+        metadata:
+          name: mcp-gateway
+        spec:
+          targetRef:
+            name: mcp-gateway
+            namespace: ${namespace}
+            sectionName: mcp
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server1
+        spec:
+          selector:
+            matchLabels:
+              app: server1
+          template:
+            metadata:
+              labels:
+                app: server1
+            spec:
+              containers:
+                - name: server1
+                  image: ghcr.io/kuadrant/mcp-gateway/test-server1:latest
+                  command: ["/mcp-test-server"]
+                  args: ["--http", "0.0.0.0:9090"]
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: server1
+        spec:
+          selector:
+            app: server1
+          ports:
+            - port: 9090
+        ---
+        apiVersion: gateway.networking.k8s.io/v1
+        kind: HTTPRoute
+        metadata:
+          name: server1
+        spec:
+          parentRefs:
+            - name: mcp-gateway
+              sectionName: mcps
+          hostnames: [server1.mcp.local]
+          rules:
+            - backendRefs:
+                - name: server1
+                  port: 9090
+        ---
+        apiVersion: mcp.kuadrant.io/v1
+        kind: MCPServerRegistration
+        metadata:
+          name: server1
+        spec:
+          targetRef:
+            name: server1
+          prefix: test1_
+        EOF
+
+        kubectl rollout status deployment/server1 -n "$namespace" --timeout=300s
+        kubectl wait gateway/mcp-gateway -n "$namespace" --for=condition=Programmed --timeout=300s
+        kubectl wait ratelimitpolicy/mcp-gateway -n "$namespace" --for=condition=Enforced --timeout=300s
+        kubectl wait mcpgatewayextension/mcp-gateway mcpserverregistration/server1 -n "$namespace" --for=condition=Ready --timeout=300s
+
+        url="https://${public_host}/mcp"
+        session_id=
+        probe_mcp() {
+          local request=(curl -fsS --max-time 3 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
+          if [[ -z "$session_id" ]]; then
+            session_id=$("${request[@]}" -D - -o /dev/null "$url" \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}' | \
+              awk 'tolower($1) == "mcp-session-id:" {gsub(/\r/, "", $2); print $2}')
+            [[ -n "$session_id" ]] || return 1
+            request_id=1
+            headers=(-H "Mcp-Session-Id: $session_id" -H 'MCP-Protocol-Version: 2025-11-25')
+            "${request[@]}" "${headers[@]}" "$url" -o /dev/null -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' || return 1
+          fi
+          local response
+          ((request_id += 1))
+          response=$("${request[@]}" "${headers[@]}" -w '\n%{http_code}' "$url" \
+            -d '{"jsonrpc":"2.0","id":'"$request_id"',"method":"tools/call","params":{"name":"test1_greet","arguments":{"name":"Alice"}}}') || return 1
+          [[ "$response" == *'"Hi Alice"'*$'\n200' ]]
+        }
+
+        echo "# Run these commands in Bash before you resume the upgrade. Press Ctrl+C to stop."
+        printf 'url=%q\nsession_id=\n' "$url"
+        declare -f probe_mcp
+        cat <<'BASH'
+        while true; do
+          if probe_mcp; then
+            echo "$(date -u +%FT%TZ) UP"
+          else
+            echo "$(date -u +%FT%TZ) DOWN"
+            session_id=
+          fi
+          sleep 1
+        done
+        BASH
+
+        for attempt in {1..120}; do
+          if probe_mcp; then
+            echo "MCP downtime measurement endpoint is ready. test1_greet returned 'Hi Alice' (HTTP 200)."
+            break
+          fi
+
+          echo "MCP endpoint probe attempt ${attempt}/120 failed." >&2
+          if [[ "$attempt" == 120 ]]; then
+            echo "WARNING: MCP downtime measurement endpoint did not become ready. Continuing anyway." >&2
+            break
+          fi
+          session_id=
+          sleep 2
+        done
