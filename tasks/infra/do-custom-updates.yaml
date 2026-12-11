@@ -3,7 +3,7 @@ kind: Task
 metadata:
   name: do-custom-updates
 spec:
-  description: 'Allow for patching custom resources and other custom updates'
+  description: 'Allow for various custom updates and patches'
   params:
     - name: kubeconfig-path
       type: string
@@ -21,18 +21,6 @@ spec:
       script: |
         #!/bin/bash
         set -euo pipefail
-
-        # enable user workload monitoring
-        kubectl apply -n openshift-monitoring -f -<<EOF
-            apiVersion: v1
-            kind: ConfigMap
-            metadata:
-                name: cluster-monitoring-config
-                namespace: openshift-monitoring
-            data:
-                config.yaml: |
-                    enableUserWorkload: true
-        EOF
 
         # Copy the full ingress certificate chain in 'custom-cert' Secret, required for egress tests.
         source_secret=$(kubectl get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}')

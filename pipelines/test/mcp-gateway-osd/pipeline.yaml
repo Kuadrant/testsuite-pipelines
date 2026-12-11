@@ -5,6 +5,10 @@ metadata:
 spec:
   params:
 # OSD cluster provisioning parameters
+  - name: setup-steps
+    type: string
+    description: Space-separated function names for setup-cluster.sh. Leave empty to run the full setup.
+    default: "setupHtpasswdLogin addClusterAdminRoleToAdmin enableUserWorkloadMonitoring"
   - description: 'If not set to "true" then existing cluster will be used. The cluster must be created via OCM/HCC.'
     name: provision-cluster
     type: string
@@ -397,6 +401,40 @@ spec:
       name: kubectl-login
     workspaces:
     - name: shared-workspace
+  - name: setup-cluster
+    when:
+      - input: "$(params.provision-cluster)"
+        operator: in
+        values: ["true"]
+    params:
+      - name: kubeconfig-path
+        value: $(tasks.kubectl-login.results.kubeconfig-path)
+      - name: setup-steps
+        value: $(params.setup-steps)
+    runAfter:
+      - kubectl-login
+    taskRef:
+      kind: Task
+      name: setup-cluster
+    workspaces:
+      - name: shared-workspace
+        workspace: shared-workspace
+  - name: do-custom-updates
+    when:
+      - input: "$(params.provision-cluster)"
+        operator: in
+        values: ["true"]
+    params:
+      - name: kubeconfig-path
+        value: $(tasks.kubectl-login.results.kubeconfig-path)
+    runAfter:
+      - setup-cluster
+    taskRef:
+      kind: Task
+      name: do-custom-updates
+    workspaces:
+      - name: shared-workspace
+        workspace: shared-workspace
   - name: prepare-for-rhcl-rc-install
     when:
       - input: "$(params.kuadrant-index-image)"
@@ -415,7 +453,7 @@ spec:
       - name: kubeconfig-path
         value: $(tasks.kubectl-login.results.kubeconfig-path)
     runAfter:
-      - kubectl-login
+      - do-custom-updates
     taskRef:
       kind: Task
       name: prepare-for-rhcl-rc-install

@@ -8,6 +8,9 @@ spec:
     - name: kubeconfig-path
       type: string
       description: Path to the target cluster kubeconfig in the shared workspace
+    - name: setup-steps
+      type: string
+      description: Space-separated function names for setup-cluster.sh. Leave empty to run the full setup.
     - name: stable-period
       type: string
       description: How long cluster operators must stay stable before the task returns
@@ -33,11 +36,14 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
+        - name: SETUP_STEPS
+          value: $(params.setup-steps)
         - name: TARGET_KUBECONFIG
           value: $(params.kubeconfig-path)
       image: quay.io/kuadrant/testsuite-pipelines-tools:latest
       imagePullPolicy: Always
       script: |
+        #!/usr/bin/env bash
         set -euo pipefail
 
         GITOLITE_HOST=$(kubectl get secret gitolite-ssh -n "${NAMESPACE}" \
@@ -55,7 +61,15 @@ spec:
         # Everything from here on targets the cluster being set up.
         export KUBECONFIG="${TARGET_KUBECONFIG}"
         cd cluster-setup-tools/cluster-setup
-        ./setup-cluster.sh
+        read -r -a steps <<< "${SETUP_STEPS//$'\n'/ }"
+        # The script runs each argument as a command. Only pass its setup functions.
+        for step in "${steps[@]}"; do
+          if ! grep -Fxq "function ${step} {" setup-cluster.sh; then
+            echo "Unknown cluster setup function: ${step}" >&2
+            exit 1
+          fi
+        done
+        ./setup-cluster.sh "${steps[@]}"
 
         echo "Waiting for cluster operators to reconcile..."
         oc adm wait-for-stable-cluster \

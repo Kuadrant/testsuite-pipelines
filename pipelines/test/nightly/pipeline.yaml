@@ -9,6 +9,10 @@ spec:
       name: testsuite-image
       type: string
     # Cluster related parameters
+    - name: setup-steps
+      type: string
+      description: Space-separated function names for setup-cluster.sh. Leave empty to run the full setup.
+      default: ""
     - name: cluster-name
       description: Name of the first cluster to provision
       type: string
@@ -148,6 +152,8 @@ spec:
         - name: shared-workspace
     - name: setup-cluster-first
       params:
+        - name: setup-steps
+          value: $(params.setup-steps)
         - name: kubeconfig-path
           value: $(tasks.provision-ocp-aws-first.results.kubeconfig-path)
       runAfter:
@@ -196,6 +202,8 @@ spec:
         - name: shared-workspace
     - name: setup-cluster-second
       params:
+        - name: setup-steps
+          value: $(params.setup-steps)
         - name: kubeconfig-path
           value: $(tasks.provision-ocp-aws-second.results.kubeconfig-path)
       runAfter:
@@ -244,6 +252,8 @@ spec:
         - name: shared-workspace
     - name: setup-cluster-third
       params:
+        - name: setup-steps
+          value: $(params.setup-steps)
         - name: kubeconfig-path
           value: $(tasks.provision-ocp-aws-third.results.kubeconfig-path)
       runAfter:

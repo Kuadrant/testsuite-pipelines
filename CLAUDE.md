@@ -52,7 +52,7 @@ Reusable Tekton tasks in the `tasks/` directory:
   - `provision-*.yaml` - Cluster provisioning for ARO, EKS, OCP-on-AWS, OSD (AWS/GCP), ROSA
   - `delete-*.yaml` - Cluster deletion tasks
   - `setup-eks.yaml` - Install Kuadrant, its dependencies and testing tools on an EKS cluster
-  - `setup-cluster.yaml` - Clone cluster-setup-tools from gitolite, run its setup script against a freshly provisioned cluster, then wait for cluster operators to stabilize
+  - `setup-cluster.yaml` - Use the `gitolite-ssh` Secret to clone `cluster-setup-tools`. Run the functions in `setup-steps`, or run the full setup if the value is empty. Wait for the cluster operators to stabilize.
   - `helm-uninstall.yaml` - Full Helm teardown of Kuadrant instances, operators and tools
   - `upgrade-to-latest.yaml` - Upgrade Kuadrant/RHCL to the latest version via OLM
   - `prepare-for-rhcl-rc-install.yaml` - Prepare a cluster for RHCL release candidate installation
