@@ -17,8 +17,14 @@ spec:
     - description: Maximum number of PipelineRuns running at the same time
       name: concurrency
       type: string
-    - description: Timeout of every started PipelineRun
+    - description: Total timeout of every started PipelineRun
       name: pipeline-timeout
+      type: string
+    - description: Timeout of the tasks (excluding finally) of every started PipelineRun
+      name: tasks-timeout
+      type: string
+    - description: Timeout of the finally tasks of every started PipelineRun
+      name: finally-timeout
       type: string
     - description: Makefile target for tests
       name: make-target
@@ -81,6 +87,10 @@ spec:
           value: $(params.concurrency)
         - name: PIPELINE_TIMEOUT
           value: $(params.pipeline-timeout)
+        - name: TASKS_TIMEOUT
+          value: $(params.tasks-timeout)
+        - name: FINALLY_TIMEOUT
+          value: $(params.finally-timeout)
         - name: MAKE_TARGET
           value: $(params.make-target)
         - name: LAUNCH_NAME
@@ -224,7 +234,12 @@ spec:
                 "spec": {
                     "pipelineRef": {"name": pipeline},
                     "params": [{"name": name, "value": value} for name, value in params.items()],
-                    "timeouts": {"pipeline": env["PIPELINE_TIMEOUT"]},
+                    # Separate finally timeout, so the cluster deletion in finally can run even after the tasks time out
+                    "timeouts": {
+                        "pipeline": env["PIPELINE_TIMEOUT"],
+                        "tasks": env["TASKS_TIMEOUT"],
+                        "finally": env["FINALLY_TIMEOUT"],
+                    },
                     "taskRunTemplate": {"serviceAccountName": env["SERVICE_ACCOUNT"]},
                     "workspaces": [
                         {

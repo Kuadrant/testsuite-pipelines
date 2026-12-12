@@ -20,9 +20,17 @@ spec:
       description: Maximum number of configurations (clusters) tested at the same time
       name: concurrency
       type: string
-    - default: 3h
-      description: Timeout of every PipelineRun testing a single configuration
+    - default: 4h30m
+      description: Total timeout of every PipelineRun testing a single configuration, must be at least tasks-timeout + finally-timeout
       name: pipeline-timeout
+      type: string
+    - default: 4h
+      description: Timeout of the tasks (excluding finally) of every PipelineRun testing a single configuration
+      name: tasks-timeout
+      type: string
+    - default: 30m
+      description: Timeout of the finally tasks (cluster deletion) of every PipelineRun, so they can run even if the other tasks time out
+      name: finally-timeout
       type: string
 # Kuadrant/RHCL installation related parameters
     - default: quay.io/kuadrant/kuadrant-operator-catalog:v1.3.1
@@ -102,6 +110,10 @@ spec:
           value: $(params.concurrency)
         - name: pipeline-timeout
           value: $(params.pipeline-timeout)
+        - name: tasks-timeout
+          value: $(params.tasks-timeout)
+        - name: finally-timeout
+          value: $(params.finally-timeout)
         - name: make-target
           value: $(params.make-target)
         - name: launch-name

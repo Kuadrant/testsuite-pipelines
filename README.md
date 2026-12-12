@@ -175,7 +175,9 @@ done
 ```
 
 The `test-matrix` PipelineRun runs until all configurations finish, so its timeout must be at least
-`ceil(configurations / concurrency) * pipeline-timeout` (`3h` per configuration by default), or `"0"` to disable it. E.g.
+`ceil(configurations / concurrency) * pipeline-timeout` (`4h30m` per configuration by default), or `"0"` to disable it.
+Every configuration's PipelineRun has separate `tasks-timeout` (`4h`) and `finally-timeout` (`30m`), so that the cluster
+can still be deleted when the other tasks time out. Their sum must not exceed `pipeline-timeout`. E.g.
 ```yaml
 apiVersion: tekton.dev/v1
 kind: PipelineRun
