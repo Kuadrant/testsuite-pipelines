@@ -54,4 +54,5 @@ curl -LSs -o awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARC
 
 rpm --import https://packages.microsoft.com/keys/microsoft.asc \
     && rpm -Uvh https://packages.microsoft.com/config/rhel/9.0/packages-microsoft-prod.rpm \
-    && microdnf -y install azure-cli
+    && microdnf -y install azure-cli \
+    && az extension add --name aro --system --allow-preview true --yes  # needed for ARO managed identity clusters
