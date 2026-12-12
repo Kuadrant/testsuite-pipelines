@@ -20,6 +20,7 @@ Pipelines are grouped by purpose in the `pipelines/` directory:
   - `upgrade/` - Runs the testsuite before and after an OLM upgrade to the latest version
   - `release/` - Release candidate validation pipeline
   - `mcp-gateway/`, `mcp-gateway-osd/` - MCP Gateway testing pipelines
+  - `matrix/` - Generates a pairwise testing matrix and starts a `test-osd`, `test-aro` or `test-ocp-aws` PipelineRun per configuration with limited concurrency
 
 - **`pipelines/deploy/`** - Kuadrant deployment pipelines
   - `kuadrant-testsuite/` - Deploy Kuadrant via Helm for testing
@@ -40,6 +41,8 @@ Reusable Tekton tasks in the `tasks/` directory:
   - `run-tests.yaml` - Core task that runs testsuite with configurable make targets
   - `rptool-upload.yaml` - Uploads test results to ReportPortal
   - `collect-info.yaml` - Runs the testsuite `collect` target to gather environment info
+  - `pairwise-generate.yaml` - Generates the testing matrix from a ConfigMap with the pairwise tool
+  - `run-matrix-configurations.yaml` - Translates matrix configurations into test PipelineRuns, starts them with a concurrency limit and waits for them
 
 - **`tasks/deploy/`** - Deployment tasks
   - `helm-deploy.yaml` - Deploy Kuadrant operators and instances via Helm (includes full cleanup/install cycle)

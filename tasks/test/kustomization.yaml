@@ -5,3 +5,5 @@ resources:
   - run-tests.yaml
   - collect-info.yaml
   - rptool-upload.yaml
+  - pairwise-generate.yaml
+  - run-matrix-configurations.yaml

@@ -9,6 +9,8 @@ esac
 
 microdnf -y install openssl jq tar xz git buildah findutils unzip python3.11 python3.11-pip make gettext skopeo libatomic
 
+python3.11 -m pip install --no-cache-dir openshift-client
+
 curl -fsSL -o /usr/local/bin/ocm \
     "https://github.com/openshift-online/ocm-cli/releases/latest/download/ocm-linux-${ARCH}" && chmod 0755 /usr/local/bin/ocm
 

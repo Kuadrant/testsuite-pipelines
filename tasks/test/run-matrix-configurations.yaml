@@ -1,0 +1,334 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: run-matrix-configurations
+spec:
+  description: >-
+    Starts one test PipelineRun (test-osd, test-aro or test-ocp-aws) for every configuration in configurations.json,
+    with at most 'concurrency' of them running at the same time, and waits until all of them finish.
+    Fails if any of the started PipelineRuns failed.
+  params:
+    - description: Name of the parent PipelineRun, used to label and name the started PipelineRuns
+      name: matrix-run-name
+      type: string
+    - description: UID of the parent PipelineRun, used to create unique cluster names
+      name: matrix-run-uid
+      type: string
+    - description: Maximum number of PipelineRuns running at the same time
+      name: concurrency
+      type: string
+    - description: Timeout of every started PipelineRun
+      name: pipeline-timeout
+      type: string
+    - description: Makefile target for tests
+      name: make-target
+      type: string
+    - description: Prefix of the launch names, the values of the configuration are appended to it separated by '-'
+      name: launch-name
+      type: string
+    - description: Report Portal Project to store test results
+      name: rp-project
+      type: string
+    - description: If set to 'true' upload test results to Report Portal
+      name: upload-results
+      type: string
+    - description: If set to 'true' the clusters are deleted after the tests
+      name: cleanup
+      type: string
+    - description: Kuadrant/RHCL index image
+      name: index-image
+      type: string
+    - description: Helm chart version to install. If set, index-image is ignored
+      name: chart-version
+      type: string
+    - description: Kuadrant channel (stable, preview)
+      name: channel
+      type: string
+    - description: Operator name (kuadrant-operator, rhcl-operator)
+      name: operator-name
+      type: string
+    - description: Image for the standalone Kuadrant extension
+      name: extensions-image
+      type: string
+    - description: Testsuite image
+      name: testsuite-image
+      type: string
+    - description: Additional env for testsuite container separated with spaces, the DNS provider secret is appended to it
+      name: additional-env
+      type: string
+    - default: "false"
+      description: If set to 'true' the PipelineRuns are only created as pending (not started) and are not waited for
+      name: dry-run
+      type: string
+  steps:
+    - name: run-matrix-configurations
+      computeResources:
+        limits:
+          cpu: '200m'
+          memory: 256Mi
+      env:
+        - name: WORKSPACE
+          value: $(workspaces.shared-workspace.path)
+        - name: SERVICE_ACCOUNT
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.serviceAccountName
+        - name: MATRIX_RUN_NAME
+          value: $(params.matrix-run-name)
+        - name: MATRIX_RUN_UID
+          value: $(params.matrix-run-uid)
+        - name: CONCURRENCY
+          value: $(params.concurrency)
+        - name: PIPELINE_TIMEOUT
+          value: $(params.pipeline-timeout)
+        - name: MAKE_TARGET
+          value: $(params.make-target)
+        - name: LAUNCH_NAME
+          value: $(params.launch-name)
+        - name: RP_PROJECT
+          value: $(params.rp-project)
+        - name: UPLOAD_RESULTS
+          value: $(params.upload-results)
+        - name: CLEANUP
+          value: $(params.cleanup)
+        - name: INDEX_IMAGE
+          value: $(params.index-image)
+        - name: CHART_VERSION
+          value: $(params.chart-version)
+        - name: CHANNEL
+          value: $(params.channel)
+        - name: OPERATOR_NAME
+          value: $(params.operator-name)
+        - name: EXTENSIONS_IMAGE
+          value: $(params.extensions-image)
+        - name: TESTSUITE_IMAGE
+          value: $(params.testsuite-image)
+        - name: ADDITIONAL_ENV
+          value: $(params.additional-env)
+        - name: DRY_RUN
+          value: $(params.dry-run)
+      image: quay.io/kuadrant/testsuite-pipelines-tools:latest
+      imagePullPolicy: Always
+      script: |
+        #!/usr/bin/env python3.11
+        """Starts a test PipelineRun for every pairwise configuration and waits for all of them"""
+        import json
+        import os
+        import re
+        import sys
+        import time
+        from datetime import datetime
+
+        import openshift_client as oc
+
+        POLL_INTERVAL = 60
+        RUN_LABEL = "qe.kuadrant.io/matrix-run"
+        KINDS = {"OCP", "arch", "istioProvider", "dnsProvider"}
+        OSD_CLUSTER_TYPES = {"rosa", "osd-aws", "osd-gcp"}
+        INSTANCE_SIZES = {"amd64": "m6a.xlarge", "arm64": "m6g.xlarge"}
+        ISTIO_PROVIDERS = {"ossm3": "ossm3", "built-in": "ocp"}
+        # None marks a DNS provider that is not supported yet, configurations using it are skipped
+        DNS_SECRETS = {
+            "dns-aws": "aws-credentials",
+            "dns-gcp": "gcp-credentials",
+            "dns-azure": "azure-credentials",
+            "dns-coredns": None,
+        }
+        env = os.environ
+        DRY_RUN = env["DRY_RUN"] == "true"
+
+
+        class Skip(Exception):
+            """The configuration cannot be tested by the pipelines yet"""
+
+
+        def log(message):
+            print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+
+
+        def pipeline_params(config):
+            """Maps a single configuration into the name of a test pipeline and its specific parameters"""
+            unknown = set(config) - KINDS
+            if unknown:
+                raise ValueError(f"unknown kinds {sorted(unknown)}")
+            if "OCP" not in config:
+                raise ValueError("kind OCP is required to select the pipeline")
+
+            ocp = config["OCP"]
+            params = {}
+            if ocp in OSD_CLUSTER_TYPES:
+                pipeline = "test-osd"
+                params |= {"provision-cluster": "true", "cluster-type": ocp}
+            elif ocp == "aro":
+                pipeline = "test-aro"
+                params["provision-cluster"] = "true"
+            elif re.fullmatch(r"\d+\.\d+", ocp):
+                pipeline = "test-ocp-aws"
+                params["installer-version"] = f"stable-{ocp}"
+            else:
+                raise ValueError(f"unknown OCP value '{ocp}'")
+
+            if "arch" in config:
+                arch = config["arch"]
+                if arch not in INSTANCE_SIZES:
+                    raise ValueError(f"unknown arch value '{arch}'")
+                if pipeline == "test-ocp-aws":
+                    size = INSTANCE_SIZES[arch]
+                    params |= {"installer-arch": arch, "master-size": size, "worker-size": size}
+                elif arch != "amd64":
+                    raise ValueError(f"'{ocp}' clusters are provisioned only with amd64 architecture")
+
+            if "istioProvider" in config:
+                if config["istioProvider"] not in ISTIO_PROVIDERS:
+                    raise ValueError(f"unknown istioProvider value '{config['istioProvider']}'")
+                params["istio-provider"] = ISTIO_PROVIDERS[config["istioProvider"]]
+
+            additional_env = env["ADDITIONAL_ENV"]
+            if "dnsProvider" in config:
+                if config["dnsProvider"] not in DNS_SECRETS:
+                    raise ValueError(f"unknown dnsProvider value '{config['dnsProvider']}'")
+                secret = DNS_SECRETS[config["dnsProvider"]]
+                if secret is None:
+                    raise Skip(f"dnsProvider '{config['dnsProvider']}' is not supported yet")
+                additional_env = f"{additional_env} KUADRANT_CONTROL_PLANE__provider_secret={secret}".strip()
+            params["additional-env"] = additional_env
+            return pipeline, params
+
+
+        def pipeline_run(index, total, config, pipeline, params):
+            """Builds the PipelineRun manifest testing a single configuration"""
+            label = "-".join(config.values())
+            description = ", ".join(f"{kind}={value}" for kind, value in config.items())
+            params |= {
+                "cluster-name": f"kmx-{env['MATRIX_RUN_UID'][:5]}-{index:02d}",
+                "launch-name": f"{env['LAUNCH_NAME']}-{label}",
+                "launch-description": f"Pairwise matrix {env['MATRIX_RUN_NAME']}, configuration {index}/{total}: {description}",
+                "make-target": env["MAKE_TARGET"],
+                "rp-project": env["RP_PROJECT"],
+                "upload-results": env["UPLOAD_RESULTS"],
+                "cleanup": env["CLEANUP"],
+                "index-image": env["INDEX_IMAGE"],
+                "chart-version": env["CHART_VERSION"],
+                "channel": env["CHANNEL"],
+                "operator-name": env["OPERATOR_NAME"],
+                "extensions-image": env["EXTENSIONS_IMAGE"],
+                "testsuite-image": env["TESTSUITE_IMAGE"],
+            }
+            manifest = {
+                "apiVersion": "tekton.dev/v1",
+                "kind": "PipelineRun",
+                "metadata": {
+                    "generateName": f"{env['MATRIX_RUN_NAME']}-{index:02d}-",
+                    "labels": {RUN_LABEL: env["MATRIX_RUN_NAME"], "kuadrant.io/matrix-index": str(index)},
+                },
+                "spec": {
+                    "pipelineRef": {"name": pipeline},
+                    "params": [{"name": name, "value": value} for name, value in params.items()],
+                    "timeouts": {"pipeline": env["PIPELINE_TIMEOUT"]},
+                    "taskRunTemplate": {"serviceAccountName": env["SERVICE_ACCOUNT"]},
+                    "workspaces": [
+                        {
+                            "name": "shared-workspace",
+                            "volumeClaimTemplate": {
+                                "metadata": {"creationTimestamp": None},
+                                "spec": {
+                                    "accessModes": ["ReadWriteMany"],
+                                    "resources": {"requests": {"storage": "1Gi"}},
+                                    "storageClassName": "efs-sc",   # hardcoded custom name, I know
+                                    "volumeMode": "Filesystem",
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+            if DRY_RUN:
+                # Tekton creates the PipelineRun but does not start it until this field is removed
+                manifest["spec"]["status"] = "PipelineRunPending"
+            return manifest
+
+
+        def run_states():
+            """
+            Returns the status "True" or "False" or "Unknown" (if running)
+            and reason of every PipelineRun of this matrix run as a tuple.
+            """
+            states = {}
+            for run in oc.selector("pipelinerun", labels={RUN_LABEL: env["MATRIX_RUN_NAME"]}).objects():
+                states[run.name()] = ("Unknown", "")
+                for condition in run.as_dict().get("status", {}).get("conditions", []):
+                    if condition["type"] == "Succeeded":
+                        states[run.name()] = (condition["status"], condition.get("reason", ""))
+            return states
+
+
+        def main():
+            concurrency = int(env["CONCURRENCY"])
+            if concurrency < 1:
+                sys.exit(f"Concurrency must be at least 1, got {concurrency}")
+            with open(f"{env['WORKSPACE']}/configurations.json", encoding="utf-8") as file:
+                configurations = json.load(file)["Configurations"]
+
+            # All configurations are translated before any PipelineRun is started
+            queue, results, errors = [], [], []
+            for index, config in enumerate(configurations, start=1):
+                label = "-".join(config.values())
+                try:
+                    pipeline, params = pipeline_params(config)
+                except Skip as skip:
+                    results.append((index, label, "Skipped", str(skip)))
+                    continue
+                except ValueError as error:
+                    errors.append(f"Configuration {index} ({label}): {error}")
+                    continue
+                queue.append((index, label, pipeline_run(index, len(configurations), config, pipeline, params)))
+            if errors:
+                sys.exit("\n".join(errors))
+            log(f"{len(queue)} configurations to run, {len(results)} skipped, concurrency {concurrency}")
+
+            running = {}
+            while queue or running:
+                if queue and len(running) < concurrency:
+                    index, label, manifest = queue.pop(0)
+                    try:
+                        name = oc.create(manifest).names()[0]
+                    except oc.OpenShiftPythonException as error:
+                        log(f"Failed to create PipelineRun for configuration {index} ({label}): {error}")
+                        results.append((index, label, "Failed", "creation failed"))
+                        continue
+                    if DRY_RUN:
+                        # Pending PipelineRuns never finish, so they are neither waited for nor limited by concurrency
+                        log(f"Created pending {name} ({manifest['spec']['pipelineRef']['name']}) for configuration {index}: {label}")
+                        results.append((index, label, "Pending", name))
+                        continue
+                    log(f"Started {name} ({manifest['spec']['pipelineRef']['name']}) for configuration {index}: {label}")
+                    running[name] = (index, label)
+                if queue and len(running) < concurrency:
+                    # Filling concurrency before continuing to watch
+                    continue
+                time.sleep(POLL_INTERVAL)
+                try:
+                    states = run_states()
+                except oc.OpenShiftPythonException as error:
+                    log(f"Failed to get the status of PipelineRuns, retrying later: {error}")
+                    continue
+                for name in list(running):
+                    status, reason = states.get(name, ("False", "NotFound"))
+                    if status == "Unknown":
+                        # Unknown = still running
+                        continue
+                    index, label = running.pop(name)
+                    outcome = "Succeeded" if status == "True" else "Failed"
+                    log(f"{name} for configuration {index} finished: {outcome} ({reason})")
+                    results.append((index, label, outcome, f"{name} ({reason})"))
+
+            print(f"\n{'#':>3}  {'Result':<10} {'Configuration':<40} Details")
+            for index, label, outcome, details in sorted(results):
+                print(f"{index:>3}  {outcome:<10} {label:<40} {details}")
+            if any(outcome == "Failed" for _, _, outcome, _ in results):
+                sys.exit("Some configurations failed, see the PipelineRuns above")
+
+
+        main()
+  workspaces:
+    - name: shared-workspace
