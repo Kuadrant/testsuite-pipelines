@@ -1,0 +1,40 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: pairwise-generate
+spec:
+  description: 'Generates the testing matrix with the pairwise tool and stores it as configurations.json in the workspace'
+  params:
+    - description: ConfigMap with the pairwise parameters file under the 'parameters.yaml' key
+      name: pairwise-cm
+      type: string
+    - description: Image of the pairwise tool
+      name: pairwise-image
+      type: string
+  steps:
+    - name: pairwise-generate
+      computeResources:
+        limits:
+          cpu: '500m'
+          memory: 256Mi
+      env:
+        - name: WORKSPACE
+          value: $(workspaces.shared-workspace.path)
+      image: $(params.pairwise-image)
+      imagePullPolicy: Always
+      script: |
+        #!/bin/sh
+        set -eu
+
+        # Weights are not used, margin 1 disables their balancing
+        pairwise -m1 -o json /var/pairwise/parameters.yaml > "${WORKSPACE}/configurations.json"
+        cat "${WORKSPACE}/configurations.json"
+      volumeMounts:
+        - mountPath: /var/pairwise
+          name: pairwise-parameters
+  volumes:
+    - configMap:
+        name: $(params.pairwise-cm)
+      name: pairwise-parameters
+  workspaces:
+    - name: shared-workspace
