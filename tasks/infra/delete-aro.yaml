@@ -51,15 +51,24 @@ spec:
         RESOURCE_GROUP="$(params.cluster-name)"
         CLUSTER_NAME="$(params.cluster-name)"
 
-        if az aro show -g "$RESOURCE_GROUP" -n "$(params.cluster-name)" &>/dev/null; then
+        if CLUSTER_JSON=$(az aro show -g "$RESOURCE_GROUP" -n "$CLUSTER_NAME" 2>/dev/null); then
             echo "Deleting ARO cluster '$CLUSTER_NAME' in resource group '$RESOURCE_GROUP'..."
-            az aro delete --name "$CLUSTER_NAME" --resource-group "$RESOURCE_GROUP" --yes
+            # Clusters with managed identities: delete their identities as well (not allowed for service principal clusters)
+            delete_identities=""
+            if [[ "$(echo "$CLUSTER_JSON" | jq -r '.servicePrincipalProfile')" == "null" ]]; then
+                delete_identities="--delete-identities"
+            fi
+            az aro delete --name "$CLUSTER_NAME" --resource-group "$RESOURCE_GROUP" --yes $delete_identities
             sleep 10
         else
             echo "ARO cluster '$CLUSTER_NAME' in resource group '$RESOURCE_GROUP' not found."
         fi
 
-        VNET_NAME="$CLUSTER_NAME-vnet"
-        az network vnet delete -g "$RESOURCE_GROUP" -n "$VNET_NAME"
+        if [[ "$(az group exists -n "$RESOURCE_GROUP")" == "true" ]]; then
+            VNET_NAME="$CLUSTER_NAME-vnet"
+            az network vnet delete -g "$RESOURCE_GROUP" -n "$VNET_NAME"
 
-        az group delete -n "$RESOURCE_GROUP" --yes
+            az group delete -n "$RESOURCE_GROUP" --yes
+        else
+            echo "Resource group '$RESOURCE_GROUP' not found."
+        fi

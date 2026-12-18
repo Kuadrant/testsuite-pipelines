@@ -104,6 +104,7 @@ spec:
         az provider register -n "Microsoft.KeyVault" --wait
         az provider register -n "Microsoft.Solutions" --wait
         az provider register -n "Microsoft.Storage" --wait
+        az provider register -n "Microsoft.ManagedIdentity" --wait
 
         echo "Create Virtual Network"
         if [[ "$(params.provision-cluster)" == "true" ]]; then
@@ -123,7 +124,7 @@ spec:
 
         echo "Create the ARO Cluster"
         if [[ "$(params.provision-cluster)" == "true" ]]; then
-            az aro create -g "$RESOURCE_GROUP" -n "$CLUSTER_NAME" --location "$LOCATION" --pull-secret "$PULL_SECRET" --master-subnet "$MASTER_SUBNET" --worker-subnet "$WORKER_SUBNET" --vnet "$VNET_NAME" --client-id "$APP_ID" --client-secret "$PASSWORD" --debug $(params.create-cmd-flags) $version
+            az aro create -g "$RESOURCE_GROUP" -n "$CLUSTER_NAME" --location "$LOCATION" --pull-secret "$PULL_SECRET" --master-subnet "$MASTER_SUBNET" --worker-subnet "$WORKER_SUBNET" --vnet "$VNET_NAME" --enable-managed-identity --debug $(params.create-cmd-flags) $version
         fi
 
         echo "Get cluster info"

@@ -110,6 +110,7 @@ kubectl create secret generic kua-rosa-credentials --from-literal=AWS_ACCOUNT_ID
 ```shell
 kubectl create secret generic kua-azure-credentials --from-literal=APP_ID="xxx" --from-literal=PASSWORD="xxx" --from-literal=TENANT_ID="xxx" --from-literal=SUBSCRIPTION_ID="xxx" -n ${PIPELINE_NAMESPACE}
 ```
+  This service principal is used only to manage Azure resources. The ARO clusters themselves are created with [managed identities](https://learn.microsoft.com/en-us/azure/openshift/howto-understand-managed-identities) (so multiple clusters can exist at the same time), which are created in the cluster resource group and deleted together with the cluster. The service principal therefore needs, besides permissions to create the cluster (e.g. `Contributor` role), permission to create role assignments in the subscription (e.g. `User Access Administrator` or `Owner` role) and the Microsoft Graph `Directory.Read.All` permission.
 
 - Pull secret containing auth sections for brew and stage (optional) registries (pipelines provisioning ARO cluster only). E.g.
 ```shell
