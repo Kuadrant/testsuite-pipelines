@@ -54,8 +54,8 @@ spec:
       name: chart-version
       type: string
       default: ""
-    - default: stable
-      description: Kuadrant channel (stable, preview)
+    - default: stable-1.5
+      description: Kuadrant channel (e.g. stable-1.5, preview)
       name: channel
       type: string
     - default: rhcl-operator
@@ -71,7 +71,7 @@ spec:
       name: extensions-image
       type: string
     - default: ""
-      description: Additional flags for helm install command, example '--set=kuadrant.installPlanApproval=Manual --set=kuadrant.startingCSV=kuadrant-operator.v1.2.0'
+      description: Additional flags for helm install command, example '--set=kuadrant.installPlanApproval=Manual --set=kuadrant.startingCSV=rhcl-operator.v1.5.1'
       name: additional-helm-flags
       type: string
     - default: ""
