@@ -11,7 +11,7 @@ spec:
       name: chart-version
       type: string
       default: ""
-    - description: Kuadrant image channel. Can be 'preview' for nightlies and 'stable' for releases
+    - description: Kuadrant image channel. Can be 'preview' for nightlies and 'stable/stable-1.5' for upstream/downstream releases
       name: channel
       type: string
     - description: Istio provider (ossm3, ocp); 'ossm3' (recommended for all Openshift versions), 'ocp' for installing Istio managed by Gateway API on OCP v4.19+ (not recommended - mTLS is not supported)

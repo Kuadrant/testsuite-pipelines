@@ -66,7 +66,7 @@ spec:
   - description: Kuadrant OLM channel. Can be 'preview' (nightlies) or one of the stable channels (releases). Ignored when both use-nightly-kuadrant and install-kuadrant are true.
     name: kuadrant-channel
     type: string
-    default: stable
+    default: stable-1.5
   - description: Kuadrant operator name ('kuadrant-operator' or 'rhcl-operator'). Ignored when both use-nightly-kuadrant and install-kuadrant are true.
     name: kuadrant-operator-name
     type: string

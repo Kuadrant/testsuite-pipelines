@@ -21,8 +21,8 @@ spec:
       name: chart-version
       type: string
       default: ""
-    - default: stable
-      description: Kuadrant channel (stable, preview)
+    - default: stable-1.5
+      description: Kuadrant channel (e.g. stable-1.5)
       name: channel
       type: string
     - default: rhcl-operator
@@ -37,7 +37,7 @@ spec:
       description: Image for the standalone Kuadrant extension (e.g. quay.io/kuadrant/internal-extensions:latest). Only use when testing upgrade from RHCL v1.5+ to a newer version (leave empty to skip deploying extensions)
       name: extensions-image
       type: string
-    - default: "--set=kuadrant.installPlanApproval=Manual --set=kuadrant.startingCSV=rhcl-operator.v1.2.1"
+    - default: "--set=kuadrant.installPlanApproval=Manual --set=kuadrant.startingCSV=rhcl-operator.v1.5.1"
       description: Additional flags for helm install command, update default value for desired "upgrade from" version here as needed
       name: additional-helm-flags
       type: string
